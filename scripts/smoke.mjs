@@ -12,7 +12,8 @@
  *   prerendered pages .... a real post, /archives/, /rss.xml
  *   Worker + D1 .......... /api/comments
  *   Worker + secret ...... /api/comments/challenge (signs with COMMENT_SECRET)
- *   admin gate ........... /admine/ must be the 404 page for anonymous visitors
+ *   admin gate ........... /admine/ must hide from anonymous visitors: the Worker's 404 page,
+ *                          or Cloudflare Access sending them to its login (GitHub) page
  *   404 handling ......... an unknown path
  * Exits 0 when everything passes, 1 otherwise. Each check retries a few times so a
  * fresh deployment has a moment to propagate.
@@ -36,7 +37,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function get(path, headers = {}) {
   const res = await fetch(base + path, { headers: { ...BROWSER, ...headers }, redirect: 'manual', signal: AbortSignal.timeout(15_000) });
   const body = await res.text();
-  return { status: res.status, type: res.headers.get('content-type') ?? '', body };
+  return { status: res.status, type: res.headers.get('content-type') ?? '', location: res.headers.get('location') ?? '', body };
 }
 
 /** expect(res) returns an error string, or null when fine. */
@@ -64,6 +65,15 @@ const status = (want, type) => (r) =>
   r.status !== want ? `HTTP ${r.status}, expected ${want}` : type && !r.type.includes(type) ? `content-type ${r.type}, expected ${type}` : null;
 const both = (...fns) => (r) => fns.map((f) => f(r)).find(Boolean) ?? null;
 const contains = (needle, what) => (r) => (r.body.includes(needle) ? null : `body has no ${what ?? needle}`);
+/** Where Cloudflare Access guards the path, an anonymous visitor is sent to the team's login page. */
+const toAccessLogin = (r) =>
+  r.status >= 300 && r.status < 400 && /^https:\/\/[\w-]+\.cloudflareaccess\.com\//.test(r.location)
+    ? null
+    : `HTTP ${r.status}${r.location ? ` to ${r.location}` : ''}, expected a redirect to *.cloudflareaccess.com`;
+const either = (...fns) => (r) => {
+  const errors = fns.map((f) => f(r));
+  return errors.some((e) => !e) ? null : errors.join(' / ');
+};
 
 console.log(`Smoke test ${base}${quick ? ' (quick)' : ''}`);
 const results = [];
@@ -105,7 +115,7 @@ if (!quick) {
       accept: 'application/json',
     });
   }
-  await run('admin gate hides /admine', '/admine/', both(status(404, 'text/html'), contains('404')));
+  await run('admin gate hides /admine', '/admine/', either(both(status(404, 'text/html'), contains('404')), toAccessLogin));
   await run('404 page', '/this-page-should-not-exist-404-check/', status(404, 'text/html'));
 }
 
