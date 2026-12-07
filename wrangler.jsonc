@@ -32,9 +32,9 @@
   "vars": {
     // Cloudflare Access team domain, e.g. "kiri.cloudflareaccess.com". Leave empty to
     // disable JWT checks in local dev ONLY (production refuses admin requests then).
-    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_TEAM_DOMAIN": "openkiri.cloudflareaccess.com",
     // The Access application AUD tag protecting /admine and /admine/*.
-    "ACCESS_AUD": "",
+    "ACCESS_AUD": "104c811cd6b79cb758a82799d50ee6126c9d7dbd39c00cd269d07eee5787a07b",
     // "off" disables the Workers AI spam check (rules and proof of work still apply).
     "AI_SPAM_CHECK": "on",
     // Reply notification emails (docs/MIGRATION_RUNBOOK.md 7.4). Empty = off. Needs the
