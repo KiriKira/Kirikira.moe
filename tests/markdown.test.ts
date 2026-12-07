@@ -44,7 +44,7 @@ describe('galleries', () => {
     // A video / an unreadable image: no --min-ar, so the touch stack reserves the full height.
     expect(html).toMatch(/^<div class="gallery" role="group" aria-label="图集，共 3 张"><div class="gallery-track" tabindex="0"><div class="album" style="--album-ar:\d+\/\d+">/);
     // Every cell has its album place as percentages, and its outer corners.
-    expect(html.match(/<figure class="gallery-item[^"]*" style="(--ar:\d+\/\d+;)?--x:[\d.]+%;--y:[\d.]+%;--w:[\d.]+%;--h:[\d.]+%;--rad:[^"]+">/g)).toHaveLength(3);
+    expect(html.match(/<figure class="gallery-item[^"]*" style="(--ar:\d+\/\d+;)?--x:[\d.]+%;--y:[\d.]+%;--w:[\d.]+%;--h:[\d.]+%;--rad:[^;]+;--hs:[\d.]+;--ox:[\d.]+%;--oy:[\d.]+%">/g)).toHaveLength(3);
     expect(html).toContain('style="--ar:640/640;--x:'); // known shape, for the stack
     expect(html).toContain('<figcaption>一</figcaption>'); // on its own picture (album)
     expect(html).toMatch(/<figure class="gallery-item gallery-video"[^>]*><video controls/);
@@ -56,8 +56,9 @@ describe('galleries', () => {
     const html = await render('![a](/img/kiri.jpg)\n![b](/img/kiri.jpg)');
     expect(html).toMatch(/^<div class="gallery"[^>]* style="--min-ar:1">/);
     expect(html).toContain('<div class="album" style="--album-ar:430/213">');
-    expect(html).toContain('--x:0%;--y:0%;--w:49.535%;--h:100%;--rad:6px 0 0 6px"');
-    expect(html).toContain('--x:50.465%;--y:0%;--w:49.535%;--h:100%;--rad:0 6px 6px 0"');
+    // Hover (mouse): each grows towards the inside, from its outer edge.
+    expect(html).toContain('--x:0%;--y:0%;--w:49.535%;--h:100%;--rad:6px 0 0 6px;--hs:1.12;--ox:0%;--oy:50%"');
+    expect(html).toContain('--x:50.465%;--y:0%;--w:49.535%;--h:100%;--rad:0 6px 6px 0;--hs:1.12;--ox:100%;--oy:50%"');
     expect(html).not.toContain('gallery-captions');
   });
 
