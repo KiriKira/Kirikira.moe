@@ -39,22 +39,28 @@ describe('standalone images', () => {
 });
 
 describe('galleries', () => {
-  it('turns images on consecutive lines into a carousel', async () => {
+  it('turns images on consecutive lines into a Telegram-style album laid out at build time', async () => {
     const html = await render('![a](/img/kiri.jpg "一")\n![b](https://media.example/b.webp)\n![c](https://media.example/c.mp4)');
-    // A video / an unreadable image: no --min-ar, so CSS reserves the full height.
-    expect(html).toMatch(/^<div class="gallery" role="region" aria-roledescription="carousel" aria-label="图集，共 3 项"><div class="gallery-track"/);
-    expect(html).toContain('<figure class="gallery-item" style="--ar:640/640"><img src="/img/kiri.jpg" alt="a" width="640" height="640"');
-    expect(html).toContain('<figcaption>一</figcaption>');
-    expect(html).toContain('<figure class="gallery-item"><img src="https://media.example/b.webp"');
-    expect(html).toContain('<figure class="gallery-item gallery-video"><video controls');
-    // Every caption in one slot (as tall as the longest), the first one shown.
-    expect(html).toContain('<div class="gallery-captions"><p class="is-current">一</p><p></p><p></p></div></div>');
+    expect(html).toMatch(/^<div class="gallery" role="group" aria-label="图集，共 3 张"><div class="album" style="--ar:\d+\/\d+">/);
+    // Every cell has its place as percentages of the album.
+    expect(html.match(/<figure class="gallery-item[^"]*" style="left:[\d.]+%;top:[\d.]+%;width:[\d.]+%;height:[\d.]+%">/g)).toHaveLength(3);
+    expect(html).toContain('<img src="/img/kiri.jpg" alt="a" width="640" height="640"');
+    expect(html).toContain('<figcaption>一</figcaption>'); // on its own picture
+    expect(html).toContain('<img src="https://media.example/b.webp"'); // size unknown: laid out as a square
+    expect(html).toMatch(/<figure class="gallery-item gallery-video"[^>]*><video controls/);
   });
 
-  it('gives the gallery the narrowest shape when every size is known (fixed height)', async () => {
+  it('lays out two squares side by side, filling the album', async () => {
     const html = await render('![a](/img/kiri.jpg)\n![b](/img/kiri.jpg)');
-    expect(html).toMatch(/^<div class="gallery"[^>]* style="--min-ar:1">/);
-    expect(html).not.toContain('gallery-captions');
+    expect(html).toContain('<div class="album" style="--ar:430/213">');
+    expect(html).toContain('style="left:0%;top:0%;width:49.535%;height:100%"');
+    expect(html).toContain('style="left:50.465%;top:0%;width:49.535%;height:100%"');
+  });
+
+  it('splits more than ten pictures into even albums', async () => {
+    const html = await render(Array.from({ length: 13 }, (_, i) => `![${i}](/img/kiri.jpg)`).join('\n'));
+    const albums = html.split('<div class="album"').slice(1);
+    expect(albums.map((a) => (a.match(/<figure/g) ?? []).length)).toEqual([7, 6]);
   });
 
   it('keeps blank-line-separated images as separate figures', async () => {

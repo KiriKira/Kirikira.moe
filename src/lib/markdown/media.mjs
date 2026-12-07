@@ -1,5 +1,6 @@
 import { defineHastPlugin, defineMdastPlugin } from 'satteri';
 import { probeImage } from './image-size.mjs';
+import { layoutAlbum, splitAlbums } from './album-layout.mjs';
 
 /**
  * Media in plain Markdown, so posts never need hand-written HTML:
@@ -8,9 +9,8 @@ import { probeImage } from './image-size.mjs';
  *                                   (landscape 80%, portrait 50%, square 60%), click to zoom
  *   ![说明](a.webp "图注")          the same, with a caption
  *   ![a](1.webp)                     several images/videos on consecutive lines (no blank
- *   ![b](2.webp)                     line between them) -> gallery: a stack of cards in the
- *                                    browser (src/scripts/gallery-stack.ts), a swipeable
- *                                    centred strip without JS
+ *   ![b](2.webp)                     line between them) -> Telegram-style album: all
+ *                                    pictures at once in a mosaic (album-layout.mjs)
  *   ![说明](a.mp4)                   <video controls>; "loop" title = muted autoplay loop (GIF-like)
  *   ![说明](a.mp3)                   <audio controls>
  *   https://www.bilibili.com/video/BV1xx411c7mD   a bare link alone in its paragraph ->
@@ -122,42 +122,43 @@ async function figureHtml(node) {
 }
 
 /**
- * Two or more images/videos on consecutive lines.
+ * Two or more images/videos on consecutive lines: a Telegram-style album (album-layout.mjs).
  *
- * The gallery's height must not change while flipping or loading, or the text below would
- * jump. So everything that decides it is written into the HTML (global.css does the maths,
- * before any script runs):
- *  - --min-ar: the narrowest card's aspect ratio; the stack is as tall as that card. Left out
- *    when any shape is unknown (videos, images the build couldn't read): CSS then reserves
- *    the maximum height, and those cards are sized inside it once they load.
- *  - all captions in one slot, the current one visible: the slot is as tall as the longest.
+ * The layout is computed here, from the image sizes read at build time, and written as
+ * percentages: each album is a box with a fixed aspect ratio and every picture sits at its
+ * place inside it. So it needs no script, scales to any width, and nothing moves while
+ * pictures load. More than ten pictures become several albums of even size.
+ * Captions stay on their own picture; the lightbox shows them in full.
  */
+const pct = (v, total) => `${+((v / total) * 100).toFixed(3)}%`;
+
 async function galleryHtml(images) {
-  let minAr = Infinity;
-  let unknown = false;
-  const captions = images.map((node) => (node.title && node.title !== 'loop' ? node.title : ''));
   const items = await Promise.all(
     images.map(async (node) => {
       const caption = captionHtml(node.title);
       if (kindOf(node.url) === 'video') {
-        unknown = true; // shape known only once its metadata loads
-        return `<figure class="gallery-item gallery-video">${videoTag(node.url, node.alt, node.title)}${caption}</figure>`;
+        // Shape unknown at build time: laid out as 16:9, the video is cropped to its cell.
+        return { ratio: 16 / 9, html: (style) => `<figure class="gallery-item gallery-video" style="${style}">${videoTag(node.url, node.alt, node.title)}${caption}</figure>` };
       }
       const size = await probeImage(node.url);
-      if (size) minAr = Math.min(minAr, size.width / size.height);
-      else unknown = true;
-      const style = size ? ` style="--ar:${size.width}/${size.height}"` : '';
-      return `<figure class="gallery-item"${style}>${imgTag(node.url, node.alt, size)}${caption}</figure>`;
+      return {
+        ratio: size ? size.width / size.height : 0, // unknown: laid out as a square
+        html: (style) => `<figure class="gallery-item" style="${style}">${imgTag(node.url, node.alt, size)}${caption}</figure>`,
+      };
     }),
   );
-  const style = unknown ? '' : ` style="--min-ar:${+minAr.toFixed(4)}"`;
-  const captionSlot = captions.some(Boolean)
-    ? `<div class="gallery-captions">${captions.map((c, i) => `<p${i === 0 ? ' class="is-current"' : ''}>${esc(c)}</p>`).join('')}</div>`
-    : '';
-  return (
-    `<div class="gallery" role="region" aria-roledescription="carousel" aria-label="图集，共 ${images.length} 项"${style}>` +
-    `<div class="gallery-track" tabindex="0">${items.join('')}</div>${captionSlot}</div>`
-  );
+
+  let offset = 0;
+  const albums = splitAlbums(items.length).map((count) => {
+    const group = items.slice(offset, (offset += count));
+    const { width, height, items: rects } = layoutAlbum(group.map((i) => i.ratio));
+    const cells = group.map((item, k) => {
+      const { x, y, w, h } = rects[k];
+      return item.html(`left:${pct(x, width)};top:${pct(y, height)};width:${pct(w, width)};height:${pct(h, height)}`);
+    });
+    return `<div class="album" style="--ar:${width}/${height}">${cells.join('')}</div>`;
+  });
+  return `<div class="gallery" role="group" aria-label="图集，共 ${images.length} 张">${albums.join('')}</div>`;
 }
 
 /** An image inside running text: small ones (icons, emoji) stay inline, big ones break out. */

@@ -1,14 +1,12 @@
 /**
  * Browser side of Markdown media (see src/lib/markdown/media.mjs):
  *  - sizes figures whose dimensions weren't known at build time (videos, failed probes)
- *  - turns galleries into a stack of cards (gallery-stack.ts; without JS they stay a strip)
  *  - click/tap any post image to open a zoomable, swipeable lightbox (PhotoSwipe,
  *    downloaded on first use only)
  */
 import 'photoswipe/style.css';
 import type PhotoSwipe from 'photoswipe';
 import type { SlideData } from 'photoswipe';
-import { enhanceGallery } from './gallery-stack';
 
 const orientation = (w: number, h: number) => {
   const r = w / h;
@@ -37,8 +35,6 @@ function sizeUnknownFigures(root: ParentNode) {
   }
 }
 
-// Galleries: see gallery-stack.ts.
-
 // ---------- lightbox ----------
 
 let pswpModule: Promise<typeof import('photoswipe')> | null = null;
@@ -50,7 +46,7 @@ function slideFor(img: HTMLImageElement): SlideData & { thumb: HTMLImageElement;
   return { src: img.currentSrc || img.src, msrc: img.currentSrc || img.src, width, height, alt: img.alt, thumb: img, caption };
 }
 
-async function openLightbox(images: HTMLImageElement[], index: number, onChange?: (index: number) => void) {
+async function openLightbox(images: HTMLImageElement[], index: number) {
   pswpModule ??= import('photoswipe');
   const { default: PhotoSwipeCtor } = await pswpModule;
   const slides = images.map(slideFor);
@@ -88,27 +84,21 @@ async function openLightbox(images: HTMLImageElement[], index: number, onChange?
       },
     });
   });
-  // Keep the page in step (a gallery shows the same picture), so closing zooms back onto it.
-  if (onChange) pswp.on('change', () => onChange(pswp.currIndex));
   pswp.init();
 }
 
 function setupLightbox(article: HTMLElement) {
   // Standalone images of the article form one sequence; each gallery is its own.
   const standalone = () => [...article.querySelectorAll<HTMLImageElement>('figure.media-image img, img.img-block')].filter((i) => !i.closest('a'));
-  // Clicks on cards behind the top one never get here (gallery-stack.ts handles them first).
   article.addEventListener('click', (event) => {
     const img = (event.target as HTMLElement).closest?.('img');
     if (!img || img.closest('a')) return;
-    const gallery = img.closest<HTMLElement & { goTo?: (i: number, animate?: boolean) => void }>('.gallery');
+    // Galleries (albums, laid out at build time): the lightbox goes through that gallery.
+    const gallery = img.closest<HTMLElement>('.gallery');
     if (gallery) {
       const imgs = [...gallery.querySelectorAll<HTMLImageElement>('.gallery-item img')];
-      const all = [...gallery.querySelectorAll('.gallery-item')];
       event.preventDefault();
-      void openLightbox(imgs, imgs.indexOf(img), (i) => {
-        const item = imgs[i]?.closest('.gallery-item');
-        if (item) gallery.goTo?.(all.indexOf(item), false);
-      });
+      void openLightbox(imgs, imgs.indexOf(img));
       return;
     }
     if (img.closest('figure.media-image') || img.classList.contains('img-block')) {
@@ -121,6 +111,5 @@ function setupLightbox(article: HTMLElement) {
 
 export function initMedia(root: ParentNode = document) {
   sizeUnknownFigures(root);
-  root.querySelectorAll<HTMLElement>('.gallery').forEach(enhanceGallery);
   root.querySelectorAll<HTMLElement>('.prose').forEach(setupLightbox);
 }
