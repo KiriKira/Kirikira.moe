@@ -1,6 +1,8 @@
 /**
- * Galleries (two or more images/videos on consecutive Markdown lines) as a stack of photo
- * cards: the current one on top, the next ones peeking out behind it, slightly turned.
+ * Galleries (two or more images/videos on consecutive Markdown lines) on TOUCH screens: a
+ * stack of photo cards, the current one on top, the next ones peeking out behind it,
+ * slightly turned. With a mouse the same HTML is a Telegram-style album laid out at build
+ * time (global.css, no script); initGalleries() switches when the input device changes.
  *
  *  - next: tap a card peeking out behind, ›, ← / → keys, or swipe the top card left: it is
  *    thrown aside and tucked under the pile. previous: ‹ or swipe right.
@@ -44,11 +46,18 @@ function parseRatio(value: string): number {
   return b ? a / b : Number.isFinite(a) ? a : 0;
 }
 
-export function enhanceGallery(gallery: Gallery): void {
+interface Stack {
+  activate(): void;
+  deactivate(): void;
+}
+
+function enhanceGallery(gallery: Gallery): Stack | null {
   const stage = gallery.querySelector<HTMLElement>('.gallery-track')!;
-  const cards = [...stage.querySelectorAll<HTMLElement>(':scope > .gallery-item')];
+  // The album boxes (mouse layout) are display: contents here, so the cards are the stage's.
+  const cards = [...stage.querySelectorAll<HTMLElement>('.gallery-item')];
   const n = cards.length;
-  if (n < 2) return;
+  if (n < 2) return null;
+  let active = false;
 
   // Aspect ratios: from the build (--ar), else measured when the image loads (see the end).
   const ratios = cards.map((c) => parseRatio(c.style.getPropertyValue('--ar')) || (c.classList.contains('gallery-video') ? 16 / 9 : 0));
@@ -82,7 +91,6 @@ export function enhanceGallery(gallery: Gallery): void {
   const captionSlot = gallery.querySelector<HTMLElement>(':scope > .gallery-captions');
   const captions = captionSlot ? [...captionSlot.children] : [];
   gallery.insertBefore(bar, captionSlot);
-  gallery.classList.add('is-stack');
   cards.forEach((card, i) => card.style.setProperty('--tilt', `${i % 2 ? -2.2 : 2.6}deg`));
 
   // ---- layout: every card fits inside the stage ----
@@ -118,6 +126,7 @@ export function enhanceGallery(gallery: Gallery): void {
   const depthOf = (i: number) => (i - current + n) % n;
 
   function paint() {
+    if (!active) return;
     const top = sizes[current];
     cards.forEach((card, i) => {
       const d = depthOf(i);
@@ -202,6 +211,7 @@ export function enhanceGallery(gallery: Gallery): void {
   prev.addEventListener('click', () => goTo(current - 1));
   next.addEventListener('click', () => goTo(current + 1));
   stage.addEventListener('keydown', (e) => {
+    if (!active) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault();
       goTo(current + (e.key === 'ArrowLeft' ? -1 : 1));
@@ -212,6 +222,7 @@ export function enhanceGallery(gallery: Gallery): void {
   let drag: { id: number; x: number; y: number; dx: number; moved: boolean } | null = null;
   let suppressClick = false;
   stage.addEventListener('pointerdown', (e) => {
+    if (!active) return;
     const card = (e.target as HTMLElement).closest<HTMLElement>('.gallery-item');
     if (!card || card.dataset.depth !== '0' || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if ((e.target as HTMLElement).closest('video') && card.querySelector('video[controls]')) return; // let controls work
@@ -254,6 +265,7 @@ export function enhanceGallery(gallery: Gallery): void {
   stage.addEventListener(
     'click',
     (e) => {
+      if (!active) return;
       const card = (e.target as HTMLElement).closest<HTMLElement>('.gallery-item');
       if (suppressClick || (card && card.dataset.depth !== '0')) {
         e.stopPropagation();
@@ -291,10 +303,50 @@ export function enhanceGallery(gallery: Gallery): void {
     else img.addEventListener('load', measure, { once: true });
   });
 
-  paint(); // depth classes right away; sizes follow on the first ResizeObserver callback
   new ResizeObserver((entries) => {
     width = entries[0].contentRect.width;
     height = entries[0].contentRect.height;
     layout(); // also paints
   }).observe(stage);
+
+  return {
+    activate() {
+      if (active) return;
+      active = true;
+      gallery.classList.add('is-stack');
+      paint(); // depth classes right away; sizes follow on the next ResizeObserver callback
+    },
+    // Back to the album (a mouse appeared): drop everything the stack put on the cards.
+    deactivate() {
+      if (!active) return;
+      active = false;
+      gallery.classList.remove('is-stack');
+      for (const card of cards) {
+        cancelThrows(card);
+        card.removeAttribute('aria-hidden');
+        card.classList.remove('is-hidden', 'is-faded', 'is-dragging');
+        card.style.zIndex = card.style.translate = card.style.rotate = '';
+        for (const v of card.querySelectorAll('video')) v.tabIndex = 0;
+      }
+    },
+  };
+}
+
+/**
+ * Stacks for touch screens, albums (CSS only) for mice; follows the input device if it
+ * changes (a tablet with a mouse attached). Desktop pages never build a stack at all.
+ */
+export function initGalleries(root: ParentNode = document): void {
+  const mouse = matchMedia('(pointer: fine)');
+  let stacks: Stack[] | null = null;
+  const apply = () => {
+    if (mouse.matches) {
+      for (const s of stacks ?? []) s.deactivate();
+      return;
+    }
+    stacks ??= [...root.querySelectorAll<HTMLElement>('.gallery')].map(enhanceGallery).filter((s): s is Stack => !!s);
+    for (const s of stacks) s.activate();
+  };
+  apply();
+  mouse.addEventListener('change', apply);
 }

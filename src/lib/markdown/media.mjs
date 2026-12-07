@@ -1,5 +1,6 @@
 import { defineHastPlugin, defineMdastPlugin } from 'satteri';
 import { probeImage } from './image-size.mjs';
+import { layoutAlbum, splitAlbums } from './album-layout.mjs';
 
 /**
  * Media in plain Markdown, so posts never need hand-written HTML:
@@ -8,9 +9,8 @@ import { probeImage } from './image-size.mjs';
  *                                   (landscape 80%, portrait 50%, square 60%), click to zoom
  *   ![说明](a.webp "图注")          the same, with a caption
  *   ![a](1.webp)                     several images/videos on consecutive lines (no blank
- *   ![b](2.webp)                     line between them) -> gallery: a stack of cards in the
- *                                    browser (src/scripts/gallery-stack.ts), a swipeable
- *                                    centred strip without JS
+ *   ![b](2.webp)                     line between them) -> gallery: a Telegram-style album
+ *                                    on desktop, a stack of cards on touch screens
  *   ![说明](a.mp4)                   <video controls>; "loop" title = muted autoplay loop (GIF-like)
  *   ![说明](a.mp3)                   <audio controls>
  *   https://www.bilibili.com/video/BV1xx411c7mD   a bare link alone in its paragraph ->
@@ -122,16 +122,21 @@ async function figureHtml(node) {
 }
 
 /**
- * Two or more images/videos on consecutive lines.
+ * Two or more images/videos on consecutive lines. One HTML structure, two presentations
+ * (global.css picks by input device, src/scripts/gallery-stack.ts adds behaviour):
  *
- * The gallery's height must not change while flipping or loading, or the text below would
- * jump. So everything that decides it is written into the HTML (global.css does the maths,
- * before any script runs):
- *  - --min-ar: the narrowest card's aspect ratio; the stack is as tall as that card. Left out
- *    when any shape is unknown (videos, images the build couldn't read): CSS then reserves
- *    the maximum height, and those cards are sized inside it once they load.
- *  - all captions in one slot, the current one visible: the slot is as tall as the longest.
+ *  - mouse (desktop): Telegram-style albums (album-layout.mjs). The mosaic is computed here
+ *    from the image sizes read at build time and written as percentages (--x/--y/--w/--h)
+ *    inside album boxes of fixed aspect ratio, so it needs no script. More than ten pictures
+ *    become several albums of even size. Captions sit on their own picture.
+ *  - touch (phones, tablets): a stack of cards. Its height must never change, or the text
+ *    below would jump, so it is fixed by the HTML too: --min-ar (the narrowest picture; left
+ *    out when a shape is unknown, and CSS then reserves the maximum), and all captions in one
+ *    slot as tall as the longest.
  */
+const pct = (v, total) => `${+((v / total) * 100).toFixed(3)}%`;
+const CORNER = '6px';
+
 async function galleryHtml(images) {
   let minAr = Infinity;
   let unknown = false;
@@ -141,22 +146,46 @@ async function galleryHtml(images) {
       const caption = captionHtml(node.title);
       if (kindOf(node.url) === 'video') {
         unknown = true; // shape known only once its metadata loads
-        return `<figure class="gallery-item gallery-video">${videoTag(node.url, node.alt, node.title)}${caption}</figure>`;
+        return { ratio: 16 / 9, ar: '', cls: 'gallery-item gallery-video', inner: `${videoTag(node.url, node.alt, node.title)}${caption}` };
       }
       const size = await probeImage(node.url);
       if (size) minAr = Math.min(minAr, size.width / size.height);
       else unknown = true;
-      const style = size ? ` style="--ar:${size.width}/${size.height}"` : '';
-      return `<figure class="gallery-item"${style}>${imgTag(node.url, node.alt, size)}${caption}</figure>`;
+      return {
+        ratio: size ? size.width / size.height : 0, // unknown: a square in the album
+        ar: size ? `--ar:${size.width}/${size.height};` : '',
+        cls: 'gallery-item',
+        inner: `${imgTag(node.url, node.alt, size)}${caption}`,
+      };
     }),
   );
+
+  let offset = 0;
+  const albums = splitAlbums(items.length).map((count) => {
+    const group = items.slice(offset, (offset += count));
+    const { width, height, items: rects } = layoutAlbum(group.map((i) => i.ratio));
+    const cells = group.map((item, k) => {
+      const { x, y, w, h } = rects[k];
+      // Round only the album's outer corners, like Telegram.
+      const left = x === 0;
+      const top = y === 0;
+      const right = x + w >= width;
+      const bottom = y + h >= height;
+      const corner = (a, b) => (a && b ? CORNER : '0');
+      const rad = `${corner(top, left)} ${corner(top, right)} ${corner(bottom, right)} ${corner(bottom, left)}`;
+      const pos = `--x:${pct(x, width)};--y:${pct(y, height)};--w:${pct(w, width)};--h:${pct(h, height)};--rad:${rad}`;
+      return `<figure class="${item.cls}" style="${item.ar}${pos}">${item.inner}</figure>`;
+    });
+    return `<div class="album" style="--album-ar:${width}/${height}">${cells.join('')}</div>`;
+  });
+
   const style = unknown ? '' : ` style="--min-ar:${+minAr.toFixed(4)}"`;
   const captionSlot = captions.some(Boolean)
     ? `<div class="gallery-captions">${captions.map((c, i) => `<p${i === 0 ? ' class="is-current"' : ''}>${esc(c)}</p>`).join('')}</div>`
     : '';
   return (
-    `<div class="gallery" role="region" aria-roledescription="carousel" aria-label="图集，共 ${images.length} 项"${style}>` +
-    `<div class="gallery-track" tabindex="0">${items.join('')}</div>${captionSlot}</div>`
+    `<div class="gallery" role="group" aria-label="图集，共 ${images.length} 张"${style}>` +
+    `<div class="gallery-track" tabindex="0">${albums.join('')}</div>${captionSlot}</div>`
   );
 }
 

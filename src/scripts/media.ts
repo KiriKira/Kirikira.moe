@@ -1,14 +1,15 @@
 /**
  * Browser side of Markdown media (see src/lib/markdown/media.mjs):
  *  - sizes figures whose dimensions weren't known at build time (videos, failed probes)
- *  - turns galleries into a stack of cards (gallery-stack.ts; without JS they stay a strip)
+ *  - galleries: Telegram-style albums with a mouse (CSS only), a stack of cards on touch
+ *    screens (gallery-stack.ts)
  *  - click/tap any post image to open a zoomable, swipeable lightbox (PhotoSwipe,
- *    downloaded on first use only)
+ *    downloaded on first use only); with a mouse, a click on the picture closes it again
  */
 import 'photoswipe/style.css';
 import type PhotoSwipe from 'photoswipe';
 import type { SlideData } from 'photoswipe';
-import { enhanceGallery } from './gallery-stack';
+import { initGalleries } from './gallery-stack';
 
 const orientation = (w: number, h: number) => {
   const r = w / h;
@@ -37,8 +38,6 @@ function sizeUnknownFigures(root: ParentNode) {
   }
 }
 
-// Galleries: see gallery-stack.ts.
-
 // ---------- lightbox ----------
 
 let pswpModule: Promise<typeof import('photoswipe')> | null = null;
@@ -60,7 +59,9 @@ async function openLightbox(images: HTMLImageElement[], index: number, onChange?
     bgOpacity: 0.92,
     showHideAnimationType: 'zoom',
     wheelToZoom: true,
-    imageClickAction: 'zoom-or-close',
+    // Mouse: click to look, click again to leave (zoom with the wheel or the zoom button).
+    // Touch: a tap zooms in, a second one back out; close with the × or by swiping down.
+    imageClickAction: matchMedia('(pointer: fine)').matches ? 'close' : 'zoom-or-close',
     tapAction: 'toggle-controls',
     closeTitle: '关闭',
     zoomTitle: '缩放',
@@ -88,7 +89,7 @@ async function openLightbox(images: HTMLImageElement[], index: number, onChange?
       },
     });
   });
-  // Keep the page in step (a gallery shows the same picture), so closing zooms back onto it.
+  // Keep a stack of cards in step, so closing lands on the picture last viewed.
   if (onChange) pswp.on('change', () => onChange(pswp.currIndex));
   pswp.init();
 }
@@ -96,10 +97,10 @@ async function openLightbox(images: HTMLImageElement[], index: number, onChange?
 function setupLightbox(article: HTMLElement) {
   // Standalone images of the article form one sequence; each gallery is its own.
   const standalone = () => [...article.querySelectorAll<HTMLImageElement>('figure.media-image img, img.img-block')].filter((i) => !i.closest('a'));
-  // Clicks on cards behind the top one never get here (gallery-stack.ts handles them first).
   article.addEventListener('click', (event) => {
     const img = (event.target as HTMLElement).closest?.('img');
     if (!img || img.closest('a')) return;
+    // Galleries: the lightbox goes through the whole gallery (all its albums).
     const gallery = img.closest<HTMLElement & { goTo?: (i: number, animate?: boolean) => void }>('.gallery');
     if (gallery) {
       const imgs = [...gallery.querySelectorAll<HTMLImageElement>('.gallery-item img')];
@@ -121,6 +122,6 @@ function setupLightbox(article: HTMLElement) {
 
 export function initMedia(root: ParentNode = document) {
   sizeUnknownFigures(root);
-  root.querySelectorAll<HTMLElement>('.gallery').forEach(enhanceGallery);
+  initGalleries(root);
   root.querySelectorAll<HTMLElement>('.prose').forEach(setupLightbox);
 }
