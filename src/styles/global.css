@@ -93,7 +93,9 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-body);
-  font-size: 15px;
+  /* 15px up to 1920px wide, then growing with the wider column to 19px on ultra-wide
+     screens, so lines don't get absurdly long. */
+  font-size: clamp(15px, 0.4vw + 7.3px, 19px);
   line-height: 1.85;
 }
 
@@ -130,10 +132,12 @@ h6 {
 
 /* ---------- header (measurements taken from the live 2018 site) ---------- */
 
-/* Materialize's .container: 70% wide on large screens, 85% medium, 90% small. */
+/* Materialize's .container: 70% wide on large screens, 85% medium, 90% small. The cap grows
+   from the old 1280px to 1800px so wide and ultra-wide screens use more than a third of the
+   width (2560px: 70%, 3440px: 52%); the text grows with it (body, below). */
 .container {
   width: 90%;
-  max-width: 1280px;
+  max-width: 1800px;
   margin-inline: auto;
 }
 
@@ -602,8 +606,9 @@ h6 {
   .prose .album {
     position: relative;
     aspect-ratio: var(--album-ar);
-    /* As wide as the column, unless that would make it taller than most of the screen. */
-    width: min(100%, var(--album-ar) * min(640px, 80svh));
+    /* As wide as the column unless that makes it taller than the screen; even a tall album
+       takes at least 70% of the column (it may then be taller than the screen). */
+    width: min(100%, max(70%, var(--album-ar) * 90svh));
     margin: 0 auto;
   }
 
@@ -619,10 +624,12 @@ h6 {
     background: var(--surface-muted);
     /* For hiding captions in cells too small to hold them. */
     container-type: size;
+    /* Grows towards the inside of the album (origin and amount from the build). */
+    transform-origin: var(--ox, 50%) var(--oy, 50%);
     transition:
-      transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
-      box-shadow 0.28s,
-      border-radius 0.28s;
+      transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+      box-shadow 0.3s,
+      border-radius 0.3s;
   }
 
   .prose .gallery-item > :is(img, video) {
@@ -644,11 +651,11 @@ h6 {
   @media (hover: hover) {
     .prose .gallery-item:hover {
       z-index: 2;
-      transform: scale(1.06);
+      transform: scale(var(--hs, 1.12));
       border-radius: 6px;
       box-shadow:
-        0 6px 18px rgba(0, 0, 0, 0.22),
-        0 2px 6px rgba(0, 0, 0, 0.18);
+        0 10px 30px rgba(0, 0, 0, 0.28),
+        0 3px 8px rgba(0, 0, 0, 0.2);
     }
   }
 
@@ -657,7 +664,10 @@ h6 {
     position: absolute;
     inset: auto 0 0;
     margin: 0;
-    padding: 22px 10px 7px;
+    /* The bottom gap is a transparent border, not padding: overflow is clipped at the
+       padding's outer edge, so a clamped third line would peek through padding. */
+    padding: 22px 10px 0;
+    border-bottom: 7px solid transparent;
     color: #fff;
     font-size: 12px;
     line-height: 1.45;
@@ -670,12 +680,14 @@ h6 {
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
+    max-height: calc(2 * 1.45em + 29px); /* two lines + padding + border */
   }
 
   /* Video controls sit at the bottom: keep the caption out of their way. */
   .prose .gallery-video figcaption {
     inset: 0 0 auto;
-    padding: 7px 10px 22px;
+    padding: 7px 10px 0;
+    border-bottom-width: 22px;
     background: linear-gradient(rgba(0, 0, 0, 0.6), transparent);
   }
 

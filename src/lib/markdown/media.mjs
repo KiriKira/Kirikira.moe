@@ -137,6 +137,30 @@ async function figureHtml(node) {
 const pct = (v, total) => `${+((v / total) * 100).toFixed(3)}%`;
 const CORNER = '6px';
 
+/**
+ * Mouse hover: how much a picture grows, and from where (transform-origin), so small ones
+ * grow more and edge pictures grow towards the inside: at most 2% of the album's width past
+ * its sides (within the article card's padding, never over the sidebar), 6% above/below.
+ */
+function hoverFit(x, y, w, h, W, H) {
+  const target = Math.min(1.28, Math.max(1.1, 1.06 + 0.24 * (1 - Math.sqrt((w * h) / (W * H)))));
+  const ox = W > w ? x / (W - w) : 0.5;
+  const oy = H > h ? y / (H - h) : 0.5;
+  // Growth past each edge must stay within this margin.
+  const mx = 0.02 * W; // <= ~26px on the widest column: inside the article card's 30px padding
+  const my = 0.06 * H;
+  // A side that grows by (scale - 1) * size * share must fit in `room`.
+  const limit = (room, size, share) => (share > 0 ? 1 + room / (size * share) : Infinity);
+  const scale = Math.min(
+    target,
+    limit(x + mx, w, ox),
+    limit(W - x - w + mx, w, 1 - ox),
+    limit(y + my, h, oy),
+    limit(H - y - h + my, h, 1 - oy),
+  );
+  return { hs: +Math.max(1.03, scale).toFixed(3), ox: `${+(ox * 100).toFixed(1)}%`, oy: `${+(oy * 100).toFixed(1)}%` };
+}
+
 async function galleryHtml(images) {
   let minAr = Infinity;
   let unknown = false;
@@ -173,7 +197,10 @@ async function galleryHtml(images) {
       const bottom = y + h >= height;
       const corner = (a, b) => (a && b ? CORNER : '0');
       const rad = `${corner(top, left)} ${corner(top, right)} ${corner(bottom, right)} ${corner(bottom, left)}`;
-      const pos = `--x:${pct(x, width)};--y:${pct(y, height)};--w:${pct(w, width)};--h:${pct(h, height)};--rad:${rad}`;
+      const { hs, ox, oy } = hoverFit(x, y, w, h, width, height);
+      const pos =
+        `--x:${pct(x, width)};--y:${pct(y, height)};--w:${pct(w, width)};--h:${pct(h, height)};--rad:${rad};` +
+        `--hs:${hs};--ox:${ox};--oy:${oy}`;
       return `<figure class="${item.cls}" style="${item.ar}${pos}">${item.inner}</figure>`;
     });
     return `<div class="album" style="--album-ar:${width}/${height}">${cells.join('')}</div>`;

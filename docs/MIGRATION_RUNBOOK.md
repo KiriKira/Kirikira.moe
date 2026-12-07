@@ -148,18 +148,41 @@ npm run check-urls -- https://kirikira-moe.<子域>.workers.dev
 
 随时手动检查任一环境：`npm run smoke -- https://kirikira.moe`。
 
-### 6.3 管理后台保护（Cloudflare Access，必须做）
+### 6.3 管理后台保护（Cloudflare Access + GitHub 登录，必须做）
 
-Zero Trust → Access → Applications → Add → Self-hosted：
-- 域名：`kirikira.moe`，路径加 `admine` 和 `admine/*`（同一个应用里加两个目标）。整个后台（CMS、评论管理、过滤规则、后台接口）都在 `/admine` 下。
-- Policy：Allow，Include → Emails → 站长邮箱。
-- 创建后复制 **Application Audience (AUD) Tag**。
-- 把 team 域名（如 `kiri.cloudflareaccess.com`）和 AUD 填进 `wrangler.jsonc` 的 `vars.ACCESS_TEAM_DOMAIN` / `vars.ACCESS_AUD`，提交并重新部署。
+整个后台（CMS、评论管理、过滤规则、后台接口）都在 `/admine` 下，只保护这一个路径，文章和评论区不受影响。登录方式用 GitHub：打开 `/admine/` → 跳到 Cloudflare 的登录页 → 用 GitHub 登录 → 回到后台。预览站和正式站用同一套，只是各建一个 Access 应用。
 
-未登录的访问者在 `/admine` 下看到的是普通 404 页（爬虫看不出有后台）。未配置这两个变量时，生产环境的后台对所有人都是 404（安全默认），本地 `npm run dev` 则直接放行。
-注意 `*.workers.dev` 域名不在 Access 保护下，但 Worker 自己会校验 Access JWT，所以那里的后台同样是 404。
+一次性准备（Zero Trust 控制台，免费计划即可）：
 
-预览站（workers.dev，装不了 Access）：`openssl rand -hex 24 | npx wrangler secret put ADMIN_TOKEN`，然后打开一次 `/admine/?token=<这个值>`，之后靠 cookie 保持登录 30 天。**正式站不要设置 ADMIN_TOKEN。**
+1. **团队域名**：Zero Trust 首次进入时会让你起一个 team 名，比如 `kiri`，得到 `kiri.cloudflareaccess.com`（Settings → Custom Pages 里也能看到）。
+2. **GitHub 登录**：GitHub → Settings → Developer settings → OAuth Apps → New OAuth App：
+   - Homepage URL：`https://kiri.cloudflareaccess.com`
+   - Authorization callback URL：`https://kiri.cloudflareaccess.com/cdn-cgi/access/callback`
+   - 创建后拿到 Client ID，再 Generate a new client secret。
+   然后 Zero Trust → Integrations → Identity providers → Add new → GitHub，填这两个值，保存后点 Test 试一下。
+
+每个站点一个 Access 应用（Zero Trust → Access controls → Applications → Add → Self-hosted）：
+
+| | 预览站 | 正式站 |
+|---|---|---|
+| 目标（Destinations，两条） | `kirikira-moe-preview.kiri-so.workers.dev/admine` 和 `…/admine/*` | `kirikira.moe/admine` 和 `kirikira.moe/admine/*` |
+| Login methods | 只勾 GitHub，开 Instant Auth（直接跳 GitHub，不用先选） | 同左 |
+| Policy | Allow，Include → Emails → 你 GitHub 账号的邮箱（或 Include → GitHub organization / 用户） | 同左 |
+
+创建后在应用的 Additional settings 里复制 **Application Audience (AUD) Tag**，和 team 域名一起填进**对应分支**的 `wrangler.jsonc`：
+
+```jsonc
+"ACCESS_TEAM_DOMAIN": "kiri.cloudflareaccess.com",
+"ACCESS_AUD": "<这个应用的 AUD>"
+```
+
+提交后自动部署。之后：
+
+- 打开 `/admine/` → GitHub 登录 → 进后台；Access 的登录有效期在应用设置里调（Session Duration，默认 24 小时，可以设成一个月）。
+- 两个变量一填，Worker 就只认 Access 的登录票据（`Cf-Access-Jwt-Assertion`，签名和 AUD 都校验），旧的 `?token=` 登录自动失效。确认 GitHub 登录能用之后删掉预览站的旧密钥：`npx wrangler secret delete ADMIN_TOKEN --name kirikira-moe-preview`。
+- 没登录的人在 `/admine` 下只会被带去 Cloudflare 的登录页；绕过 Access 直接访问（比如版本预览地址 `xxxx-kirikira-moe-preview….workers.dev`）时 Worker 自己校验不通过，看到的是普通 404。发布时的冒烟测试两种都接受。
+- 未配置这两个变量时：生产环境后台对所有人都是 404（安全默认），本地 `npm run dev` 直接放行，预览站退回 `?token=` 登录（`ADMIN_TOKEN`，cookie 30 天）。**正式站不要设置 ADMIN_TOKEN。**
+- 在线写文章的 Sveltia CMS 自己还需要一个 GitHub 凭据才能提交（目前是粘贴个人访问令牌）。以后想改成「用 GitHub 登录」按钮，可以部署 Sveltia 官方的 `sveltia-cms-auth` Worker（同样是一个 GitHub OAuth App）。
 
 ### 6.4 切换域名
 
