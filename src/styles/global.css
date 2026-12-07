@@ -578,81 +578,384 @@ h6 {
 }
 
 /*
- * Galleries (consecutive images/videos): Telegram-style albums. The build computes the
- * mosaic (src/lib/markdown/album-layout.mjs) and writes each picture's place as percentages
- * of its album; the album has a fixed aspect ratio (--ar), so it needs no script and nothing
- * moves while pictures load.
+ * Galleries (consecutive images/videos). One HTML structure from the build
+ * (src/lib/markdown/media.mjs), two presentations chosen by input device:
+ *  - mouse: Telegram-style albums, laid out at build time (--x/--y/--w/--h per picture);
+ *    hovering a picture lifts it a little, a click opens the lightbox.
+ *  - touch: a swipeable strip without JS, which src/scripts/gallery-stack.ts turns into a
+ *    stack of cards (.is-stack). Its height is fixed by the HTML too (--min-ar).
+ * Either way the gallery's height never changes while pictures load or while flipping.
  */
 .prose .gallery {
-  display: grid;
-  gap: 6px;
-  margin: 1.8em 0;
-}
-
-.prose .album {
   position: relative;
-  aspect-ratio: var(--ar);
-  /* As wide as the column, unless that would make it taller than most of the screen. */
-  width: min(100%, var(--ar) * min(640px, 80svh));
-  margin: 0 auto;
-  border-radius: 6px;
-  overflow: hidden;
+  margin: 1.8em 0;
+  container-type: inline-size;
 }
 
-.prose .gallery-item {
-  position: absolute;
-  margin: 0;
-  background: var(--surface-muted);
-  overflow: hidden;
-  /* For hiding captions in cells too small to hold them. */
-  container-type: size;
-}
+/* ---------------- mouse: albums ---------------- */
+@media (pointer: fine) {
+  .prose .gallery-track {
+    display: grid;
+    gap: 6px;
+  }
 
-.prose .gallery-item > :is(img, video) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  max-width: none;
-  object-fit: cover; /* cells are cropped to the mosaic, like Telegram */
-  border-radius: 0;
-  box-shadow: none;
-}
+  .prose .album {
+    position: relative;
+    aspect-ratio: var(--album-ar);
+    /* As wide as the column, unless that would make it taller than most of the screen. */
+    width: min(100%, var(--album-ar) * min(640px, 80svh));
+    margin: 0 auto;
+  }
 
-.prose .gallery-item > img {
-  cursor: zoom-in;
-}
+  .prose .gallery-item {
+    position: absolute;
+    left: var(--x);
+    top: var(--y);
+    width: var(--w);
+    height: var(--h);
+    margin: 0;
+    border-radius: var(--rad, 0);
+    overflow: hidden;
+    background: var(--surface-muted);
+    /* For hiding captions in cells too small to hold them. */
+    container-type: size;
+    transition:
+      transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+      box-shadow 0.28s,
+      border-radius 0.28s;
+  }
 
-/* Each caption on its own picture (two lines at most; the lightbox shows it in full). */
-.prose .gallery-item figcaption {
-  position: absolute;
-  inset: auto 0 0;
-  margin: 0;
-  padding: 22px 10px 7px;
-  color: #fff;
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: left;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
-  pointer-events: none;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
+  .prose .gallery-item > :is(img, video) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    max-width: none;
+    object-fit: cover; /* cells are cropped to the mosaic, like Telegram */
+    border-radius: 0;
+    box-shadow: none;
+  }
 
-/* Video controls sit at the bottom: keep the caption out of their way. */
-.prose .gallery-video figcaption {
-  inset: 0 0 auto;
-  padding: 7px 10px 22px;
-  background: linear-gradient(rgba(0, 0, 0, 0.6), transparent);
-}
+  .prose .gallery-item > img {
+    cursor: zoom-in;
+  }
 
-@container (width < 96px) or (height < 72px) {
+  /* Hover: the picture under the mouse lifts out of the mosaic a little. */
+  @media (hover: hover) {
+    .prose .gallery-item:hover {
+      z-index: 2;
+      transform: scale(1.06);
+      border-radius: 6px;
+      box-shadow:
+        0 6px 18px rgba(0, 0, 0, 0.22),
+        0 2px 6px rgba(0, 0, 0, 0.18);
+    }
+  }
+
+  /* Each caption on its own picture (two lines at most; the lightbox shows it in full). */
   .prose .gallery-item figcaption {
+    position: absolute;
+    inset: auto 0 0;
+    margin: 0;
+    padding: 22px 10px 7px;
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: left;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.6));
+    pointer-events: none;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /* Video controls sit at the bottom: keep the caption out of their way. */
+  .prose .gallery-video figcaption {
+    inset: 0 0 auto;
+    padding: 7px 10px 22px;
+    background: linear-gradient(rgba(0, 0, 0, 0.6), transparent);
+  }
+
+  @container (width < 96px) or (height < 72px) {
+    .prose .gallery-item figcaption {
+      display: none;
+    }
+  }
+
+  /* Touch-only parts. */
+  .prose .gallery-captions,
+  .prose .gallery-bar {
     display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .prose .gallery-item {
+      transition: none;
+    }
+  }
+}
+
+/* ---------------- touch: strip / stack of cards ---------------- */
+@media not all and (pointer: fine) {
+  /* The album boxes are only for the mosaic; here the pictures belong to the track. */
+  .prose .album {
+    display: contents;
+  }
+
+  .prose .gallery-track {
+    /*
+     * The gallery's height is fixed by the HTML alone, so nothing below it ever moves:
+     * cards may be --maxw wide and --maxh tall; the narrowest card (--min-ar, from the build)
+     * sets the height, plus room for the cards peeking out. Without --min-ar (a video or an
+     * image of unknown shape) the full --maxh is reserved. gallery-stack.ts sizes the cards
+     * with the same numbers.
+     */
+    --maxw: 80cqw;
+    --maxh: min(460px, 62vh);
+    --card-h: min(var(--maxw) / var(--min-ar, 0.01), var(--maxh));
+    --gh: var(--card-h);
+    height: calc(var(--card-h) + 34px);
+    /* Room for the ‹ 1 / 5 › row the script adds, so it doesn't push the text when it appears. */
+    margin-bottom: 38px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    /* Centred while everything fits (two portraits), start-aligned once it scrolls. */
+    justify-content: safe center;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    border-radius: var(--radius);
+  }
+
+  @container (width < 520px) {
+    .prose .gallery-track {
+      --maxw: 86cqw;
+      --maxh: min(420px, 62vh);
+    }
+  }
+
+  .prose .gallery-track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .prose .gallery-track:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .prose .gallery-item {
+    position: relative;
+    flex: none;
+    margin: 0;
+    height: var(--gh);
+    aspect-ratio: var(--ar, 4 / 3);
+    max-width: 100%;
+    scroll-snap-align: center;
+    background: var(--surface-muted);
+    overflow: hidden;
+  }
+
+  .prose .gallery-video {
+    aspect-ratio: 16 / 9;
+  }
+
+  .prose .gallery-item > :is(img, video) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    object-fit: contain;
+    max-width: none;
+  }
+
+  .prose .gallery:has(.gallery-captions) .gallery-item figcaption {
+    display: none; /* shown in the shared slot below (still read by the lightbox) */
+  }
+
+  .prose .gallery-item figcaption {
+    position: absolute;
+    inset: auto 0 0;
+    margin: 0;
+    padding: 18px 10px 6px;
+    color: #fff;
+    font-size: 12px;
+    text-align: left;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+    pointer-events: none;
+  }
+
+  /* ---- stack of cards (JS) ---- */
+  .prose .gallery.is-stack .gallery-track {
+    display: block;
+    position: relative;
+    margin-bottom: 0;
+    overflow: visible;
+    border-radius: 0;
+    /* Vertical scrolling stays with the page; horizontal drags flip cards. */
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .prose .gallery.is-stack .gallery-item {
+    --d: 0;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--cw);
+    height: var(--ch);
+    aspect-ratio: auto;
+    max-width: none;
+    translate: -50% -50%;
+    /* Depth 0 lies flat on top; each card below sits a little right, up, turned and smaller. */
+    transform: translate(calc(var(--d) * 17px), calc(var(--d) * -9px)) rotate(calc(var(--d) * var(--tilt, 2.4deg)))
+      scale(calc((1 - var(--d) * 0.045) * var(--fit, 1)));
+    z-index: calc(100 - var(--d));
+    border-radius: var(--radius);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), 0 8px 22px rgba(0, 0, 0, 0.13);
+    transition:
+      transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.3s;
+  }
+
+  .prose .gallery.is-stack .gallery-item > :is(img, video) {
+    object-fit: cover;
+    -webkit-user-drag: none;
+  }
+
+  .prose .gallery.is-stack .gallery-item[data-depth='0'] {
+    cursor: zoom-in;
+  }
+
+  .prose .gallery.is-stack .gallery-item.gallery-video[data-depth='0'] {
+    cursor: auto;
+  }
+
+  .prose .gallery.is-stack .gallery-item:not([data-depth='0']) {
+    cursor: pointer;
+  }
+
+  .prose .gallery.is-stack .gallery-item:not([data-depth='0']) > :is(img, video) {
+    pointer-events: none;
+  }
+
+  /* Under the visible pile: transparent (fading out once a thrown card is half way). */
+  .prose .gallery.is-stack .gallery-item.is-faded {
+    opacity: 0;
+    pointer-events: none;
+    transition-delay: 0s, 0.2s;
+  }
+
+  /* Further down: not rendered, so their lazy images aren't fetched yet. */
+  .prose .gallery.is-stack .gallery-item.is-hidden {
+    display: none;
+  }
+
+  .prose .gallery.is-stack .gallery-item.is-dragging {
+    transition: none;
+  }
+
+  /* Captions live under the stack (the card's own is used by the lightbox). */
+  .prose .gallery.is-stack .gallery-item figcaption {
+    display: none;
+  }
+
+  .prose .gallery-bar {
+    height: 32px; /* + margin-top = the 38px reserved under the track before the script runs */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .prose .gallery-nav {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--text-muted);
+    background: var(--surface);
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s;
+  }
+
+  @media (hover: hover) {
+    .prose .gallery-nav:hover {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+  }
+
+  .prose .gallery-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .prose .gallery-dots {
+    display: flex;
+    gap: 6px;
+  }
+
+  .prose .gallery-dot {
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--text-faint);
+    opacity: 0.4;
+    cursor: pointer;
+    transition: opacity 0.2s, width 0.2s;
+  }
+
+  .prose .gallery-dot[aria-current='true'] {
+    width: 18px;
+    border-radius: 4px;
+    opacity: 1;
+    background: var(--accent);
+  }
+
+  /* All captions overlap in one cell: it is as tall as the longest, whichever is shown. */
+  .prose .gallery-captions {
+    display: grid;
+    /* padding, not margin: a margin would merge with the 38px reserved under the track before
+       the script runs and make the gallery 6px shorter until then. */
+    margin: 0 auto;
+    padding-top: 6px;
+    max-width: 36em;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+    color: var(--text-faint);
+  }
+
+  .prose .gallery-captions > p {
+    grid-area: 1 / 1;
+    margin: 0;
+    visibility: hidden;
+  }
+
+  .prose .gallery-captions > p.is-current {
+    visibility: visible;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .prose .gallery.is-stack .gallery-item {
+      transition: none;
+    }
   }
 }
 

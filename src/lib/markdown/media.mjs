@@ -9,8 +9,8 @@ import { layoutAlbum, splitAlbums } from './album-layout.mjs';
  *                                   (landscape 80%, portrait 50%, square 60%), click to zoom
  *   ![说明](a.webp "图注")          the same, with a caption
  *   ![a](1.webp)                     several images/videos on consecutive lines (no blank
- *   ![b](2.webp)                     line between them) -> Telegram-style album: all
- *                                    pictures at once in a mosaic (album-layout.mjs)
+ *   ![b](2.webp)                     line between them) -> gallery: a Telegram-style album
+ *                                    on desktop, a stack of cards on touch screens
  *   ![说明](a.mp4)                   <video controls>; "loop" title = muted autoplay loop (GIF-like)
  *   ![说明](a.mp3)                   <audio controls>
  *   https://www.bilibili.com/video/BV1xx411c7mD   a bare link alone in its paragraph ->
@@ -122,28 +122,40 @@ async function figureHtml(node) {
 }
 
 /**
- * Two or more images/videos on consecutive lines: a Telegram-style album (album-layout.mjs).
+ * Two or more images/videos on consecutive lines. One HTML structure, two presentations
+ * (global.css picks by input device, src/scripts/gallery-stack.ts adds behaviour):
  *
- * The layout is computed here, from the image sizes read at build time, and written as
- * percentages: each album is a box with a fixed aspect ratio and every picture sits at its
- * place inside it. So it needs no script, scales to any width, and nothing moves while
- * pictures load. More than ten pictures become several albums of even size.
- * Captions stay on their own picture; the lightbox shows them in full.
+ *  - mouse (desktop): Telegram-style albums (album-layout.mjs). The mosaic is computed here
+ *    from the image sizes read at build time and written as percentages (--x/--y/--w/--h)
+ *    inside album boxes of fixed aspect ratio, so it needs no script. More than ten pictures
+ *    become several albums of even size. Captions sit on their own picture.
+ *  - touch (phones, tablets): a stack of cards. Its height must never change, or the text
+ *    below would jump, so it is fixed by the HTML too: --min-ar (the narrowest picture; left
+ *    out when a shape is unknown, and CSS then reserves the maximum), and all captions in one
+ *    slot as tall as the longest.
  */
 const pct = (v, total) => `${+((v / total) * 100).toFixed(3)}%`;
+const CORNER = '6px';
 
 async function galleryHtml(images) {
+  let minAr = Infinity;
+  let unknown = false;
+  const captions = images.map((node) => (node.title && node.title !== 'loop' ? node.title : ''));
   const items = await Promise.all(
     images.map(async (node) => {
       const caption = captionHtml(node.title);
       if (kindOf(node.url) === 'video') {
-        // Shape unknown at build time: laid out as 16:9, the video is cropped to its cell.
-        return { ratio: 16 / 9, html: (style) => `<figure class="gallery-item gallery-video" style="${style}">${videoTag(node.url, node.alt, node.title)}${caption}</figure>` };
+        unknown = true; // shape known only once its metadata loads
+        return { ratio: 16 / 9, ar: '', cls: 'gallery-item gallery-video', inner: `${videoTag(node.url, node.alt, node.title)}${caption}` };
       }
       const size = await probeImage(node.url);
+      if (size) minAr = Math.min(minAr, size.width / size.height);
+      else unknown = true;
       return {
-        ratio: size ? size.width / size.height : 0, // unknown: laid out as a square
-        html: (style) => `<figure class="gallery-item" style="${style}">${imgTag(node.url, node.alt, size)}${caption}</figure>`,
+        ratio: size ? size.width / size.height : 0, // unknown: a square in the album
+        ar: size ? `--ar:${size.width}/${size.height};` : '',
+        cls: 'gallery-item',
+        inner: `${imgTag(node.url, node.alt, size)}${caption}`,
       };
     }),
   );
@@ -154,11 +166,27 @@ async function galleryHtml(images) {
     const { width, height, items: rects } = layoutAlbum(group.map((i) => i.ratio));
     const cells = group.map((item, k) => {
       const { x, y, w, h } = rects[k];
-      return item.html(`left:${pct(x, width)};top:${pct(y, height)};width:${pct(w, width)};height:${pct(h, height)}`);
+      // Round only the album's outer corners, like Telegram.
+      const left = x === 0;
+      const top = y === 0;
+      const right = x + w >= width;
+      const bottom = y + h >= height;
+      const corner = (a, b) => (a && b ? CORNER : '0');
+      const rad = `${corner(top, left)} ${corner(top, right)} ${corner(bottom, right)} ${corner(bottom, left)}`;
+      const pos = `--x:${pct(x, width)};--y:${pct(y, height)};--w:${pct(w, width)};--h:${pct(h, height)};--rad:${rad}`;
+      return `<figure class="${item.cls}" style="${item.ar}${pos}">${item.inner}</figure>`;
     });
-    return `<div class="album" style="--ar:${width}/${height}">${cells.join('')}</div>`;
+    return `<div class="album" style="--album-ar:${width}/${height}">${cells.join('')}</div>`;
   });
-  return `<div class="gallery" role="group" aria-label="图集，共 ${images.length} 张">${albums.join('')}</div>`;
+
+  const style = unknown ? '' : ` style="--min-ar:${+minAr.toFixed(4)}"`;
+  const captionSlot = captions.some(Boolean)
+    ? `<div class="gallery-captions">${captions.map((c, i) => `<p${i === 0 ? ' class="is-current"' : ''}>${esc(c)}</p>`).join('')}</div>`
+    : '';
+  return (
+    `<div class="gallery" role="group" aria-label="图集，共 ${images.length} 张"${style}>` +
+    `<div class="gallery-track" tabindex="0">${albums.join('')}</div>${captionSlot}</div>`
+  );
 }
 
 /** An image inside running text: small ones (icons, emoji) stay inline, big ones break out. */

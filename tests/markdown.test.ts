@@ -39,22 +39,26 @@ describe('standalone images', () => {
 });
 
 describe('galleries', () => {
-  it('turns images on consecutive lines into a Telegram-style album laid out at build time', async () => {
+  it('builds one structure for both layouts: album positions, stack shape, caption slot', async () => {
     const html = await render('![a](/img/kiri.jpg "一")\n![b](https://media.example/b.webp)\n![c](https://media.example/c.mp4)');
-    expect(html).toMatch(/^<div class="gallery" role="group" aria-label="图集，共 3 张"><div class="album" style="--ar:\d+\/\d+">/);
-    // Every cell has its place as percentages of the album.
-    expect(html.match(/<figure class="gallery-item[^"]*" style="left:[\d.]+%;top:[\d.]+%;width:[\d.]+%;height:[\d.]+%">/g)).toHaveLength(3);
-    expect(html).toContain('<img src="/img/kiri.jpg" alt="a" width="640" height="640"');
-    expect(html).toContain('<figcaption>一</figcaption>'); // on its own picture
-    expect(html).toContain('<img src="https://media.example/b.webp"'); // size unknown: laid out as a square
+    // A video / an unreadable image: no --min-ar, so the touch stack reserves the full height.
+    expect(html).toMatch(/^<div class="gallery" role="group" aria-label="图集，共 3 张"><div class="gallery-track" tabindex="0"><div class="album" style="--album-ar:\d+\/\d+">/);
+    // Every cell has its album place as percentages, and its outer corners.
+    expect(html.match(/<figure class="gallery-item[^"]*" style="(--ar:\d+\/\d+;)?--x:[\d.]+%;--y:[\d.]+%;--w:[\d.]+%;--h:[\d.]+%;--rad:[^"]+">/g)).toHaveLength(3);
+    expect(html).toContain('style="--ar:640/640;--x:'); // known shape, for the stack
+    expect(html).toContain('<figcaption>一</figcaption>'); // on its own picture (album)
     expect(html).toMatch(/<figure class="gallery-item gallery-video"[^>]*><video controls/);
+    // ...and every caption in one slot for the stack (as tall as the longest).
+    expect(html).toContain('<div class="gallery-captions"><p class="is-current">一</p><p></p><p></p></div></div>');
   });
 
-  it('lays out two squares side by side, filling the album', async () => {
+  it('lays out two squares side by side, rounding only the outer corners', async () => {
     const html = await render('![a](/img/kiri.jpg)\n![b](/img/kiri.jpg)');
-    expect(html).toContain('<div class="album" style="--ar:430/213">');
-    expect(html).toContain('style="left:0%;top:0%;width:49.535%;height:100%"');
-    expect(html).toContain('style="left:50.465%;top:0%;width:49.535%;height:100%"');
+    expect(html).toMatch(/^<div class="gallery"[^>]* style="--min-ar:1">/);
+    expect(html).toContain('<div class="album" style="--album-ar:430/213">');
+    expect(html).toContain('--x:0%;--y:0%;--w:49.535%;--h:100%;--rad:6px 0 0 6px"');
+    expect(html).toContain('--x:50.465%;--y:0%;--w:49.535%;--h:100%;--rad:0 6px 6px 0"');
+    expect(html).not.toContain('gallery-captions');
   });
 
   it('splits more than ten pictures into even albums', async () => {
