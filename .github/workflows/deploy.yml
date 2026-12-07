@@ -1,4 +1,6 @@
-# Build and deploy on every push, from GitHub Actions instead of Cloudflare Workers Builds:
+# Build and deploy every push to `main` (the site: kirikira.moe), from GitHub Actions instead of
+# Cloudflare Workers Builds. The online editor (Sveltia CMS) commits to `main` too, so a saved
+# post is live a few minutes later:
 # the full log is in the run, nothing is cached between runs (a fresh `npm ci` + build every
 # time), and a failure can't go unnoticed:
 #   - the commit gets a red ✗ (and GitHub emails whoever pushed, per their notification settings);
@@ -12,15 +14,14 @@
 # Setup (repo Settings -> Secrets and variables -> Actions), see docs/MIGRATION_RUNBOOK.md 6.2:
 #   secret   CLOUDFLARE_API_TOKEN   Workers Scripts:Edit, D1:Edit, Account Settings:Read
 #   secret   CLOUDFLARE_ACCOUNT_ID  the account id (dashboard sidebar)
-#   variable SITE_URL               optional: the live URL to verify (default: the workers.dev URL)
-#   variable DEPLOY_MASTER          set to "true" when master becomes production (until then
-#                                   only migration-preview deploys)
+#   variable SITE_URL               the live URL to verify after each deploy: https://kirikira.moe
+#                                   once the domain is attached (unset = the workers.dev URL)
 # And turn OFF Cloudflare Workers Builds for the Worker, or both would deploy every push.
 name: Deploy
 
 on:
   push:
-    branches: [migration-preview, master]
+    branches: [main]
     paths-ignore:
       - 'docs/**'
       - 'README.md'
@@ -32,10 +33,10 @@ permissions:
   contents: read
   issues: write
 
-# One deploy per branch at a time. A newer push waits for the running deploy (never cancel a
-# deploy halfway); if several pushes pile up, only the newest waiting one runs.
+# One deploy at a time (there is one Worker). A newer push waits for the running deploy (never
+# cancel a deploy halfway); if several pushes pile up, only the newest waiting one runs.
 concurrency:
-  group: deploy-${{ github.ref_name }}
+  group: deploy
   cancel-in-progress: false
 
 # Explicit bash = `bash -eo pipefail`: without it a failing `npm run build | tee` would pass.
@@ -45,7 +46,6 @@ defaults:
 
 jobs:
   deploy:
-    if: github.ref_name == 'migration-preview' || (github.ref_name == 'master' && vars.DEPLOY_MASTER == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

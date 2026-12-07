@@ -2,9 +2,8 @@ name: CI
 
 on:
   push:
-    # master is the default branch (there is no main). Pushes to migration-preview are
-    # tested by deploy.yml before deploying.
-    branches: [master]
+    # Pushes to main are tested by deploy.yml before deploying; this covers working branches.
+    branches-ignore: [main, legacy]
   pull_request:
 
 jobs:

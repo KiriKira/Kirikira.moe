@@ -1,11 +1,11 @@
 # Sveltia CMS — https://sveltiacms.app/en/docs
-# Open https://kirikira.moe/admine/ , sign in with a GitHub personal access token
-# (fine-grained, this repo only, Contents: read & write). Every save is a commit to
-# `migration-preview` (preview build only — revert to `master` before going live).
+# Open https://kirikira.moe/admine/ (Cloudflare Access, GitHub login), then sign the CMS in
+# with a GitHub personal access token (fine-grained, this repo only, Contents: read & write).
+# Every save is a commit to `main`; GitHub Actions deploys it (~2-3 min).
 backend:
   name: github
   repo: KiriKira/Kirikira.moe
-  branch: migration-preview
+  branch: main
   commit_messages:
     create: 'post: add “{{slug}}”'
     update: 'post: update “{{slug}}”'

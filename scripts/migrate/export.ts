@@ -4,6 +4,12 @@
  *
  *   node scripts/migrate/export.ts --db data/db.sqlite3 [--slugs data/slugs.json] [--force] [--dry-run]
  *
+ * Catching up comments after go-live (only those newer than what the site already has;
+ * every other output goes to a throwaway folder so posts and _redirects aren't touched):
+ *   node scripts/migrate/export.ts --db data/db.sqlite3 --comments-after <MAX(legacy_id) in D1> \
+ *     --out data/tmp/posts --redirects data/tmp/_redirects --urls data/tmp/urls.txt \
+ *     --report data/tmp/report.md --comments-sql data/comments-new.sql
+ *
  * Reads (never writes) the SQLite file and produces:
  *   src/content/posts/<slug>.md   one file per post (drafts included, with draft: true)
  *   data/comments.sql             INSERT OR IGNORE statements for D1 (private: has emails)
@@ -41,8 +47,17 @@ const { values: args } = parseArgs({
     'no-auto-excerpt': { type: 'boolean', default: false },
     force: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
+    // Only comments whose old id is above this (the site's current MAX(legacy_id)). Without it,
+    // re-importing would bring back comments deleted on the new site (INSERT OR IGNORE only
+    // skips rows that still exist).
+    'comments-after': { type: 'string' },
   },
 });
+const commentsAfter = args['comments-after'] === undefined ? null : Number(args['comments-after']);
+if (commentsAfter !== null && !Number.isSafeInteger(commentsAfter)) {
+  console.error('--comments-after needs a whole number (SELECT MAX(legacy_id) FROM comments).');
+  process.exit(1);
+}
 
 const root = resolve(import.meta.dirname, '../..');
 const p = (rel: string) => resolve(root, rel);
@@ -222,6 +237,7 @@ let spamComments = 0;
 const orphanComments: number[] = [];
 const commentsPerPost = new Map<number, number>();
 for (const c of comments) {
+  if (commentsAfter !== null && c.id <= commentsAfter) continue; // already on the site
   if (!postIds.has(c.post_id)) {
     orphanComments.push(c.id);
     continue;

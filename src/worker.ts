@@ -7,9 +7,25 @@ async function notFound(request: Request, env: Env): Promise<Response> {
   return new Response(page.body, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
+/**
+ * robots.txt by hostname: the real site (kirikira.moe) serves public/robots.txt; the
+ * *.workers.dev addresses (kept for the gated deploys' pre-release checks) tell crawlers to
+ * stay out, so they never compete with the real domain in search results.
+ */
+async function robots(request: Request, env: Env): Promise<Response> {
+  if (new URL(request.url).hostname.endsWith('.workers.dev')) {
+    return new Response('User-agent: *\nDisallow: /\n', {
+      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-robots-tag': 'noindex' },
+    });
+  }
+  return env.ASSETS.fetch(request);
+}
+
 export default {
   async fetch(request, env, ctx) {
-    if (!isAdminPath(new URL(request.url).pathname)) return handle(request, env, ctx);
+    const { pathname } = new URL(request.url);
+    if (pathname === '/robots.txt') return robots(request, env);
+    if (!isAdminPath(pathname)) return handle(request, env, ctx);
 
     // Everything under /admine (CMS, comment admin, its API) shares this one check.
     const gate = await adminGate(request, env);

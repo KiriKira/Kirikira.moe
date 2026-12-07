@@ -1,6 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Preview-only worker name. Production is `kirikira-moe` (see main branch).
+  // The production Worker (kirikira.moe). The "-preview" name is historical: this Worker grew
+  // from the migration preview into the real site. Don't rename it here: a new name would
+  // deploy a second, empty Worker.
   "name": "kirikira-moe-preview",
   // Custom entry: wraps Astro's fetch handler and adds the daily cron job.
   "main": "./src/worker.ts",
@@ -14,7 +17,7 @@
     // Admin (CMS, comment admin) and APIs must reach the Worker first: it gates /admine*
     // (src/worker.ts), and without this not_found_handling would answer HTML navigations
     // to SSR routes with the static 404 page.
-    "run_worker_first": ["/admine", "/admine/*", "/api/*"]
+    "run_worker_first": ["/admine", "/admine/*", "/api/*", "/robots.txt"]
   },
   // Workers AI: Clef-flash scores comments for spam (src/lib/comments/ai.ts).
   "ai": { "binding": "AI" },
@@ -23,6 +26,7 @@
     {
       "binding": "DB",
       // Preview D1 database (separate from production `kirikira`).
+      // The production database (all comments); the name is historical too.
       "database_name": "kirikira-preview",
       // Created with `npx wrangler d1 create kirikira-preview`.
       "database_id": "71448926-96fe-4b65-a7b3-336082e161c5",

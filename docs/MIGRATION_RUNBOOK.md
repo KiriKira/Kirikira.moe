@@ -120,7 +120,7 @@ openssl rand -hex 32 > /tmp/comment_secret && npx wrangler secret put COMMENT_SE
 
 **自动部署：GitHub Actions**（`.github/workflows/deploy.yml`，不用 Cloudflare Workers Builds）
 
-push 到 `migration-preview`（以后正式站是 `master`）就跑：`npm ci` → `npm test` → `npm run build` → `node scripts/deploy.mjs`。
+push 到 `main` 就跑（在线编辑器 Sveltia CMS 保存也是提交到 `main`）：`npm ci` → `npm test` → `npm run build` → `node scripts/deploy.mjs`。
 每次都是全新环境、不用任何构建缓存，完整日志在 GitHub 的 Actions 页面。Workers Builds 曾经在删文章后构建失败却没有任何提醒（首页和文章页都停在旧版本），所以换掉了。
 
 一次性设置：
@@ -130,9 +130,8 @@ push 到 `migration-preview`（以后正式站是 `master`）就跑：`npm ci` �
    - Secrets：`CLOUDFLARE_API_TOKEN`（上一步的 token）、`CLOUDFLARE_ACCOUNT_ID`（控制台右侧栏的 Account ID）
    - Variables：`SITE_URL=https://kirikira.moe`（**域名绑好之后**再加；没加时用 workers.dev 地址做发布后验证）
 3. **停用 Workers Builds**：Worker → Settings → Build → Disconnect。不停的话每次 push 两边各部署一次。
-4. 正式站用 `master` 时：Variables 加 `DEPLOY_MASTER=true`（没加之前 push 到 `master` 不部署，只跑 `ci.yml` 测试）。
 
-失败时（构建、测试、冒烟、发布任何一步）：线上**仍是上一个版本**；commit 显示红 ✗；自动开一个 `deploy-failed` issue，里面有日志末尾和运行链接（GitHub 会按你的通知设置发邮件/App 推送；建议在仓库右上角 Watch 选 All Activity 或至少 Issues）；配置了 `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` 的话也发 Telegram。下一次部署成功时 issue 自动关闭。
+失败时（构建、测试、冒烟、发布任何一步）：线上**仍是上一个版本**；commit 显示红 ✗；自动开一个 `deploy-failed` issue，里面有日志末尾和运行链接（GitHub 会按你的通知设置发邮件/App 推送；建议在仓库右上角 Watch 选 All Activity 或至少 Issues）。下一次部署成功时 issue 自动关闭。
 手动重跑：Actions → Deploy → Run workflow → 选分支。
 
 **第一次部署**（新 Worker 还没有可回滚的版本，只能显式确认）：
@@ -184,17 +183,47 @@ npm run check-urls -- https://kirikira-moe.<子域>.workers.dev
 - 未配置这两个变量时：生产环境后台对所有人都是 404（安全默认），本地 `npm run dev` 直接放行，预览站退回 `?token=` 登录（`ADMIN_TOKEN`，cookie 30 天）。**正式站不要设置 ADMIN_TOKEN。**
 - 在线写文章的 Sveltia CMS 自己还需要一个 GitHub 凭据才能提交（目前是粘贴个人访问令牌）。以后想改成「用 GitHub 登录」按钮，可以部署 Sveltia 官方的 `sveltia-cms-auth` Worker（同样是一个 GitHub OAuth App）。
 
-### 6.4 切换域名
+### 6.4 切换域名（上线）
 
-1. 确认 `kirikira.moe` 的 DNS 已托管在 Cloudflare。
-2. Worker → Settings → Domains & Routes → Add Custom Domain → `kirikira.moe`（如需要也加 `www`，并在 `_redirects` 里加 `www` → 根域的跳转，或用 Cloudflare 的 Redirect Rule）。
-3. 原来指向旧服务器的 A/AAAA 记录会被替换；旧服务器先别关。
-4. 切换后：`npm run smoke -- https://kirikira.moe` 和 `npm run check-urls -- https://kirikira.moe`。
-5. 在 GitHub 仓库 Variables 里加 `SITE_URL=https://kirikira.moe`，以后每次发布都会验证正式域名。
-6. 打开监控：GitHub 仓库 Settings → Secrets and variables → Actions → Variables 加 `WATCHDOG_URL=https://kirikira.moe`
-   （可选再加 Secrets `TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`）。`.github/workflows/watchdog.yml` 每 10 分钟检查一次，
-   连续两次失败就开一个 `site-down` issue（GitHub 会发邮件/推送）并发 Telegram，恢复后自动关闭。
-5. 在 Google Search Console / Bing 提交 `https://kirikira.moe/sitemap-index.xml`。
+分支与资源（2026-12 起）：
+
+| | 用途 |
+|---|---|
+| `main`（默认分支） | 线上站点的唯一来源：push 即部署到 Worker `kirikira-moe-preview`（名字是历史遗留，别改，改名会部署出一个新的空 Worker），数据库 D1 `kirikira-preview`（全部评论都在这里） |
+| `legacy` | 旧 Django 站的代码，只读备份 |
+| `migration-preview` | 迁移期间用的分支，已并入 `main`，不再部署；确认无用后可删 |
+
+`*.workers.dev` 地址要保留：每次发布先在新版本自己的 workers.dev 预览地址上冒烟，再切流量。它们对爬虫返回 `Disallow: /`（`src/worker.ts` 按域名决定 `robots.txt`），不会和正式域名抢搜索结果；`kirikira.moe` 上则是正常的 `public/robots.txt`。
+
+按顺序做：
+
+1. **冻结旧站评论**：旧站停掉评论提交（或直接把旧站设为只读），然后导出最新的 `db.sqlite3`。
+2. **补导旧站新增的评论**（只导新的。不要整份重导：整份 `comments.sql` 会把在新站后台删掉的垃圾评论重新插回来）：
+   ```sh
+   npx wrangler d1 execute kirikira-preview --remote --command "SELECT MAX(legacy_id) AS n FROM comments"
+   # 用上面查到的数 N；其它输出都写到 data/tmp，不会动仓库里的文章和 _redirects
+   node scripts/migrate/export.ts --db data/db.sqlite3 --comments-after N \
+     --out data/tmp/posts --redirects data/tmp/_redirects --urls data/tmp/urls.txt \
+     --report data/tmp/report.md --comments-sql data/comments-new.sql
+   npx wrangler d1 execute kirikira-preview --remote --file data/comments-new.sql
+   ```
+   导入时已按规则判过一遍垃圾（明显的以隐藏状态进库）。`data/` 下的文件含评论者邮箱，不要提交、不要外传，用完删掉。
+3. **绑域名**：确认 `kirikira.moe` 的 DNS 在 Cloudflare。Worker `kirikira-moe-preview` → Settings → Domains & Routes → Add → Custom Domain → `kirikira.moe`。它只替换 `kirikira.moe` 本身的 A/AAAA 记录；MX、`notify.kirikira.moe`（回复邮件发件域）、媒体子域等其它记录不受影响，绑之前截图 DNS 列表，绑完对比一遍。旧服务器先别关（保留 1–2 周便于回退）。
+   - 如果在用 `www.kirikira.moe`：给它加一条 Redirect Rule 跳到 `https://kirikira.moe`（保留路径）。
+   - 检查 `kirikira.moe` 这个 zone 里旧站时代留下的 Page Rules / Redirect Rules / 缓存规则，别让它们拦在 Worker 前面。
+4. **后台登录**：Zero Trust 里现有的 Access 应用（预览站那个）再加两个目标 `kirikira.moe/admine` 和 `kirikira.moe/admine/*`。同一个应用 AUD 不变，`wrangler.jsonc` 不用改。确认已删除 `ADMIN_TOKEN` 密钥。
+5. **发布验证指向正式域名**：GitHub 仓库 Variables 加 `SITE_URL=https://kirikira.moe`。**一定在第 3 步之后**：在域名还指向旧站时设置，发布后的验证会去测旧站、判定失败并自动回滚。
+6. **验证**：
+   ```sh
+   npm run smoke -- https://kirikira.moe
+   npm run check-urls -- https://kirikira.moe      # 旧链接（/post/<id>/、/category/<id>/、/rss/ 等）都能打开或 301
+   curl -s https://kirikira.moe/robots.txt          # 正常规则 + Sitemap
+   curl -s https://kirikira-moe-preview.kiri-so.workers.dev/robots.txt   # Disallow: /
+   ```
+   再手动：`/admine/` 用 GitHub 登录；发一条测试评论并回复它，确认两封通知邮件；手机上翻一个图集；电脑上悬停相册。
+7. **搜索引擎**：在 Google Search Console / Bing 提交 `https://kirikira.moe/sitemap-index.xml`。
+
+注意：上线后 `main` 的每次提交（包括 CMS 保存）几分钟内就会出现在正式站上；发布失败时线上保持上一个版本，并开 `deploy-failed` issue。目前没有站外的可用性监控（watchdog 已移除），需要的话可以加回 `.github/workflows/watchdog.yml`（定时任务只从默认分支 `main` 运行）。
 
 ### 6.5 旧 Service Worker
 
@@ -207,7 +236,7 @@ npm run check-urls -- https://kirikira-moe.<子域>.workers.dev
 
 1. GitHub → Settings → Developer settings → Fine-grained token：仅本仓库，权限 Contents: Read and write。
 2. 打开 `https://kirikira.moe/admine/`（受 Access 保护），选择用 token 登录。CMS 左下角的浮动条可以直接跳到「评论管理」「过滤规则」（同一次登录）。
-3. 新建文章时填英文 slug（成为 `/post/<slug>/`，保存后锁定不可改）；保存即提交到 `master`，GitHub Actions 约 2–3 分钟后上线（Actions 页面可看进度）。
+3. 新建文章时填英文 slug（成为 `/post/<slug>/`，保存后锁定不可改）；保存即提交到 `main`，GitHub Actions 约 2–3 分钟后上线（Actions 页面可看进度）。
 4. 草稿：勾选「草稿」，线上不会显示，`npm run dev` 里能看到。
 
 ### 7.2 R2 媒体桶（图片/视频）
@@ -282,8 +311,8 @@ npx wrangler secret put ADMIN_EMAIL      # 你的邮箱；用 secret 是为了�
 1. **确认范围**：`curl -sI https://kirikira.moe/robots.txt`。静态文件也 1101/500，说明 Worker 在启动阶段就挂了（和预览站那次一样），不是业务代码的问题。
 2. **回滚到上一个好版本**（几秒生效，D1 数据不受影响）：
    ```sh
-   npx wrangler deployments list --name kirikira-moe                 # 找到上一个正常的版本 ID
-   npx wrangler versions deploy <版本ID>@100 --yes --name kirikira-moe
+   npx wrangler deployments list --name kirikira-moe-preview                 # 找到上一个正常的版本 ID
+   npx wrangler versions deploy <版本ID>@100 --yes --name kirikira-moe-preview
    ```
 3. **回滚也不行 = Worker 实体本身坏了**（预览站那次的情况）：用同一份构建换一个新 Worker 名，再把域名挪过去。数据都在 D1 里，不会丢。
    ```sh
@@ -294,9 +323,9 @@ npx wrangler secret put ADMIN_EMAIL      # 你的邮箱；用 secret 是为了�
    ```
    冒烟通过后：控制台 → 旧 Worker → Domains & Routes 移除 `kirikira.moe` → 新 Worker 添加 `kirikira.moe`（约 1 分钟生效），
    Access 应用不用改（它按域名路径保护），然后把仓库里的 name 正式改过去。
-4. 事后：在 `site-down` issue 里记录原因和处理，以后发布照常走 `scripts/deploy.mjs`。
+4. 事后：开一个 issue 记录原因和处理，以后发布照常走 `scripts/deploy.mjs`（push 到 `main`）。
 
-**建议上线前在预览站演练一次第 2、3 步**，确认自己能在 10 分钟内恢复。
+**建议在上线前演练一次第 2 步**（在 workers.dev 地址上），确认自己能在 10 分钟内恢复。
 
 ### 1102（Worker exceeded resource limits）
 

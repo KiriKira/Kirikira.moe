@@ -7,6 +7,8 @@ Kiri 的博客。2026 年从 Django（`legacy/`）重构为 **Astro 7 + Cloudfla
 - **评论**：自托管在 Cloudflare D1，免注册，不用任何第三方验证码。垃圾评论被**静默过滤**：发送者看到「评论成功」且在自己浏览器里能看到，其他人看不到；站长在 `/admine/comments` 审查、恢复或删除（和 CMS 同一个后台、同一次登录；未登录访问 `/admine` 只会看到 404）。点评论旁的「↩ 回复」，输入框会出现在那条评论下面；回复会标出「回复 @某人」，点它跳到被回复的那条。被回复的人留了邮箱的话会收到邮件通知，你也可以让每条新评论（包括被拦截的垃圾）都发邮件给自己（可选功能，配置见 [runbook 7.4](docs/MIGRATION_RUNBOOK.md#74-回复邮件通知可选默认关闭)）。
 - 旧链接（`/post/<id>/`、`/page/<n>/`、`/category/<id>/`、`/rss/`、`/sitemap.xml`）全部保留或 301。
 
+分支：`main` 是线上站点的唯一来源（push 即部署，CMS 也提交到这里），`legacy` 是旧 Django 站代码的只读备份。
+
 迁移、发布与事故处理见 **[docs/MIGRATION_RUNBOOK.md](docs/MIGRATION_RUNBOOK.md)**，设计与选型见 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)。
 
 ## 写文章：图片、视频、嵌入
