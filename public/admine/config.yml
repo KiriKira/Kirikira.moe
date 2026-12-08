@@ -1,11 +1,14 @@
 # Sveltia CMS — https://sveltiacms.app/en/docs
-# Open https://kirikira.moe/admine/ (Cloudflare Access, GitHub login), then sign the CMS in
-# with a GitHub personal access token (fine-grained, this repo only, Contents: read & write).
+# Open https://kirikira.moe/admine/ (Cloudflare Access, GitHub login), then "Sign in with
+# GitHub" in the CMS (a GitHub App limited to this repository; the token stays in this browser).
 # Every save is a commit to `main`; GitHub Actions deploys it (~2-3 min).
 backend:
   name: github
   repo: KiriKira/Kirikira.moe
   branch: main
+  # "Sign in with GitHub" goes to this site's own Worker (src/lib/github-oauth.ts), not Netlify.
+  base_url: https://kirikira.moe
+  auth_endpoint: admine/api/github/auth
   commit_messages:
     create: 'post: add “{{slug}}”'
     update: 'post: update “{{slug}}”'

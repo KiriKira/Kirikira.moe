@@ -181,7 +181,7 @@ npm run check-urls -- https://kirikira-moe.<子域>.workers.dev
 - 两个变量一填，Worker 就只认 Access 的登录票据（`Cf-Access-Jwt-Assertion`，签名和 AUD 都校验），旧的 `?token=` 登录自动失效。确认 GitHub 登录能用之后删掉预览站的旧密钥：`npx wrangler secret delete ADMIN_TOKEN --name kirikira-moe-preview`。
 - 没登录的人在 `/admine` 下只会被带去 Cloudflare 的登录页；绕过 Access 直接访问（比如版本预览地址 `xxxx-kirikira-moe-preview….workers.dev`）时 Worker 自己校验不通过，看到的是普通 404。发布时的冒烟测试两种都接受。
 - 未配置这两个变量时：生产环境后台对所有人都是 404（安全默认），本地 `npm run dev` 直接放行，预览站退回 `?token=` 登录（`ADMIN_TOKEN`，cookie 30 天）。**正式站不要设置 ADMIN_TOKEN。**
-- 在线写文章的 Sveltia CMS 自己还需要一个 GitHub 凭据才能提交（目前是粘贴个人访问令牌）。以后想改成「用 GitHub 登录」按钮，可以部署 Sveltia 官方的 `sveltia-cms-auth` Worker（同样是一个 GitHub OAuth App）。
+- 在线写文章的 Sveltia CMS 自己还需要一个 GitHub 凭据才能提交，见 7.1（CMS 里的「Sign in with GitHub」，由本站 Worker 提供）。
 
 ### 6.4 切换域名（上线）
 
@@ -232,12 +232,34 @@ npm run check-urls -- https://kirikira-moe.<子域>.workers.dev
 
 ## 7. CMS（在线写文章）与媒体存储
 
-### 7.1 登录 CMS
+### 7.1 登录 CMS（「Sign in with GitHub」）
 
-1. GitHub → Settings → Developer settings → Fine-grained token：仅本仓库，权限 Contents: Read and write。
-2. 打开 `https://kirikira.moe/admine/`（受 Access 保护），选择用 token 登录。CMS 左下角的浮动条可以直接跳到「评论管理」「过滤规则」（同一次登录）。
-3. 新建文章时填英文 slug（成为 `/post/<slug>/`，保存后锁定不可改）；保存即提交到 `main`，GitHub Actions 约 2–3 分钟后上线（Actions 页面可看进度）。
-4. 草稿：勾选「草稿」，线上不会显示，`npm run dev` 里能看到。
+后台有两道门，各管各的：
+- **Cloudflare Access**（6.3）：谁能打开 `/admine`。登录方式只有 GitHub 且开了 Instant Auth，所以看不到 Cloudflare 的登录页，会直接跳到 GitHub。评论管理、过滤规则只需要这一道。
+- **CMS 的 GitHub 凭据**：Sveltia CMS 在浏览器里直接通过 GitHub API 提交文章，所以它自己需要一个能写本仓库的 GitHub 令牌；Access 的登录不会把这样的令牌交给网页。CMS 里点「Sign in with GitHub」，由本站 Worker 的 `/admine/api/github/`（`src/lib/github-oauth.ts`，也在 Access 后面）完成授权，令牌保存在这台浏览器里，下次打开不用再点。
+
+一次性设置（用 **GitHub App**，令牌只能碰这一个仓库）：
+
+1. GitHub → Settings → Developer settings → **GitHub Apps** → New GitHub App：
+   - GitHub App name：随意（如 `kirikira-moe-cms`）；Homepage URL：`https://kirikira.moe`
+   - Callback URL：`https://kirikira.moe/admine/api/github/callback`
+   - 勾选 **Expire user authorization tokens**（令牌 8 小时过期，CMS 会自动用 refresh token 续期；不勾也能用，令牌就不过期）
+   - 不勾 "Request user authorization (OAuth) during installation"；Webhook：取消 Active
+   - Repository permissions：**Contents: Read and write**、**Metadata: Read-only**（必选），其它都 No access
+   - Where can this GitHub App be installed：Only on this account
+2. 创建后：记下 **Client ID**，点 Generate a new client secret 得到 **Client secret**。
+3. 左侧 Install App → 安装到自己的账号 → **Only select repositories** → 只选 `KiriKira/Kirikira.moe`。
+4. 把两个值存成 Worker 密钥（不进仓库）：
+   ```sh
+   npx wrangler secret put GITHUB_CLIENT_ID --name kirikira-moe-preview
+   npx wrangler secret put GITHUB_CLIENT_SECRET --name kirikira-moe-preview
+   ```
+5. 打开 `https://kirikira.moe/admine/` → 点「Sign in with GitHub」→ 第一次会让你授权这个 App → 回到 CMS。之前粘贴过的令牌可以在 GitHub 里撤销。
+
+日常：
+1. CMS 左下角的浮动条可以直接跳到「评论管理」「过滤规则」。
+2. 新建文章时填英文 slug（成为 `/post/<slug>/`，保存后锁定不可改）；保存即提交到 `main`，GitHub Actions 约 2–3 分钟后上线（Actions 页面可看进度）。
+3. 草稿：勾选「草稿」，线上不会显示，`npm run dev` 里能看到。
 
 ### 7.2 R2 媒体桶（图片/视频）
 

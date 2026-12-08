@@ -25,6 +25,9 @@ interface Env {
   ADMIN_EMAIL?: string;
   /** Max owner notifications per 24h (default 30). */
   ADMIN_EMAIL_DAILY_LIMIT?: string;
+  /** Secrets: the GitHub App (or OAuth App) behind the CMS's "Sign in with GitHub" (src/lib/github-oauth.ts). */
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
 }
 
 declare namespace Cloudflare {
