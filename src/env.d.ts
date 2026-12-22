@@ -28,6 +28,8 @@ interface Env {
   /** Secrets: the GitHub App (or OAuth App) behind the CMS's "Sign in with GitHub" (src/lib/github-oauth.ts). */
   GITHUB_CLIENT_ID?: string;
   GITHUB_CLIENT_SECRET?: string;
+  /** Secret: S.EE API key for images pasted into the CMS (src/lib/see-upload.ts). */
+  SEE_API_KEY?: string;
 }
 
 declare namespace Cloudflare {

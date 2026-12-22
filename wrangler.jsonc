@@ -53,6 +53,7 @@
   //   RESEND_API_KEY  - optional: sends reply notification emails (see MAIL_FROM).
   //   ADMIN_EMAIL     - optional: your address; every new comment (published or caught as spam)
   //                     is emailed there. A secret so the address stays out of the repo.
+  //   SEE_API_KEY     - S.EE API key: images pasted into the CMS editor are uploaded there.
   //   ADMIN_TOKEN     - preview deployments only (no Access on workers.dev): open
   //                     /admine/?token=<ADMIN_TOKEN> once to log in. Never set it in production.
 }

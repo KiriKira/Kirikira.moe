@@ -263,7 +263,7 @@ npm run check-urls -- https://kirikira-moe.<子域>.workers.dev
 
 ### 7.2 R2 媒体桶（图片/视频）
 
-照片和所有视频/音频放 R2，不进 git（Workers 静态资源单文件上限 25 MiB，仓库也会越来越大）。R2 免费额度：10 GB 存储，出站流量免费。
+视频/音频放 R2，不进 git（图片走 s.ee，见 7.5；Workers 静态资源单文件上限 25 MiB，仓库也会越来越大）。R2 免费额度：10 GB 存储，出站流量免费。
 
 1. Cloudflare → R2 → Create bucket：`kirikira-media`。
 2. 桶 → Settings → Custom Domains → 添加 `media.kirikira.moe`（自动建 DNS 记录并公开读取）。
@@ -319,6 +319,22 @@ npx wrangler secret put ADMIN_EMAIL      # 你的邮箱；用 secret 是为了�
 
 以后升级到 Workers Paid 想改用 Cloudflare 发信：在 Cloudflare 后台为域名开通 Email Service，`wrangler.jsonc` 加 `"send_email": [{ "name": "EMAIL" }]`，删掉 `RESEND_API_KEY` 这个 secret 即可（两者都有时优先用 Resend）。
 关闭：把 `MAIL_FROM` 改回空字符串。
+
+### 7.5 图片上传到 s.ee
+
+在编辑器正文里粘贴、拖放的图片，以及左下角「🖼 图片」按钮选的图片，会在浏览器里转成 WebP（最长边 2400px，同时去掉照片里的 GPS 等 EXIF 信息；GIF、WebP、AVIF 原样上传），经 `/admine/api/upload` 传到 s.ee，再插入文章。
+
+1. 登录 https://s.ee → Tools → API Token，生成一个 key。
+2. 存成 Worker secret（不进仓库，也不会出现在网页里）：
+   ```sh
+   npx wrangler secret put SEE_API_KEY --name kirikira-moe-preview
+   ```
+   或者在 Cloudflare 后台：Workers → `kirikira-moe-preview` → Settings → Variables and Secrets → Add → 类型选 Secret。
+
+- 免费账户额度（2026-12 用 API 查到的）：每月 1000 张、每天 200 张、总共 5 GB。随时可查：`curl -H "Authorization: <key>" https://s.ee/api/v1/usage`。
+- 没设置 key、额度用完、登录过期时，编辑器右下角会显示原因，文章内容不受影响。临时要传图，可以用编辑器工具栏自带的图片按钮（存进仓库）。
+- 在文章里删掉图片不会删除 s.ee 上的文件，要到 https://s.ee/user/files/ 手动删。
+- 视频不走 s.ee，见 7.2。
 
 ## 8. 收尾
 

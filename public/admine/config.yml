@@ -19,8 +19,9 @@ backend:
 site_url: https://kirikira.moe
 display_url: https://kirikira.moe
 
-# Small images can live in the repo (public/uploads), but put photos and every
-# video/audio file in Cloudflare R2 (served from media.kirikira.moe): it keeps the git
+# Images pasted or dropped into a post's body never get here: image-upload.js sends them to
+# S.EE. What is left (the toolbar's own image button, SVG) goes to the repo (public/uploads).
+# Put video/audio files in Cloudflare R2 (served from media.kirikira.moe): it keeps the git
 # repo small and Workers static assets cap single files at 25 MiB.
 media_folder: public/uploads
 public_folder: /uploads
@@ -38,7 +39,8 @@ media_libraries:
       max_file_size: 5000000 # 5 MB; anything bigger belongs in R2
   all:
     filename_template: '{{year}}{{month}}-{{filename}}-{{uuid_short}}'
-    # Photos are converted to WebP and capped at 2400px in the browser before upload.
+    # Photos are converted to WebP and capped at 2400px in the browser before upload
+    # (image-upload.js does the same for S.EE).
     transformations:
       raster_image: { format: webp, quality: 85, width: 2400, height: 2400 }
 
@@ -113,7 +115,7 @@ collections:
         label: 正文
         widget: markdown
         hint: >-
-          图片：直接粘贴/拖进来，单独一行会按横竖自动排版、可点击放大；多张图片相邻行不空行 = 左右滑动的图集。
+          图片：直接粘贴/拖进来，或点左下角「🖼 图片」，会自动上传到 s.ee；单独一行会按横竖自动排版、可点击放大；一次多张或连续粘贴（不按回车）= 图集。
           视频、B站/YouTube/网易云：用工具栏的「视频」「嵌入」按钮（也可手写：视频写成 ![说明](xxx.mp4)，嵌入就是单独一行贴链接）。
       # Comment thread id. Generated once; never edit (it links the post to its comments).
       - { name: cid, label: 评论 ID, widget: uuid, read_only: true, required: false }

@@ -43,10 +43,18 @@
     <!-- Admin shortcuts over the CMS: same login (everything under /admine is gated by the Worker). -->
     <nav class="kiri-admin-bar" aria-label="后台">
       <!-- Buttons, not links: Sveltia's router swallows clicks on same-origin <a> elements. -->
+      <button type="button" id="kiri-pick-image">🖼 图片</button>
       <button type="button" data-href="/admine/comments">💬 评论管理 <b class="kiri-badge" hidden></b></button>
       <button type="button" data-href="/admine/rules">🛡 过滤规则</button>
       <button type="button" data-href="/" data-new-tab>↗ 网站</button>
     </nav>
+    <input type="file" id="kiri-image-files" accept="image/*" multiple hidden />
+    <!-- Progress and errors of image uploads (image-upload.js). -->
+    <div id="kiri-upload" class="kiri-upload" popover="manual" role="region" aria-label="图片上传">
+      <span role="status"></span>
+      <button type="button" popovertarget="kiri-upload" popovertargetaction="hide" aria-label="关闭">✕</button>
+    </div>
+    <script src="./image-upload.js"></script>
     <style>
       .kiri-admin-bar {
         position: fixed;
@@ -87,6 +95,42 @@
       }
       .kiri-badge[hidden] {
         display: none;
+      }
+      .kiri-upload {
+        inset: auto 12px 60px auto;
+        max-width: min(420px, calc(100vw - 24px));
+        max-height: 60vh;
+        overflow: auto;
+        box-sizing: border-box;
+        padding: 10px 12px 10px 16px;
+        border: 0;
+        border-radius: 10px;
+        background: #37474f;
+        color: #fff;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+        font: 14px/1.5 system-ui, -apple-system, 'PingFang SC', sans-serif;
+      }
+      .kiri-upload:popover-open {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+      }
+      .kiri-upload.is-error {
+        background: #b71c1c;
+      }
+      .kiri-upload span {
+        flex: 1;
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+        user-select: text;
+      }
+      .kiri-upload button {
+        padding: 2px 6px;
+        border: 0;
+        font: inherit;
+        color: inherit;
+        background: none;
+        cursor: pointer;
       }
     </style>
     <script>
